@@ -8,6 +8,29 @@ import { loginOidc, refreshAccessToken } from "./oidc";
 const require = createRequire(import.meta.url);
 const { version } = require("../package.json");
 
+const MIME_TYPES: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  avif: "image/avif",
+  svg: "image/svg+xml",
+  ico: "image/x-icon",
+  heic: "image/heic",
+  pdf: "application/pdf",
+  json: "application/json",
+  zip: "application/zip",
+  txt: "text/plain",
+  csv: "text/csv",
+  html: "text/html",
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+};
+
 const HELP = `ec.fdk <command> [options]
 
 Commands:
@@ -698,21 +721,20 @@ async function main() {
         const files = values.file as string[];
         if (!files.length) error("--file is required for createAsset (repeatable for multiple files)");
         const { readFileSync } = await import("node:fs");
-        const { basename, resolve } = await import("node:path");
+        const { basename, extname, resolve } = await import("node:path");
         const ag = sdk.dm(values.dm).assetGroup(values.assetgroup);
+        // The multipart part's type ends up as the S3 object's Content-Type, so a bare Blob
+        // (application/octet-stream) breaks clients that honour the header (ONE-11309).
+        const toFile = (f: string) => {
+          const filePath = resolve(f);
+          const type = MIME_TYPES[extname(filePath).slice(1).toLowerCase()] ?? "";
+          return new File([readFileSync(filePath)], basename(filePath), { type });
+        };
         if (files.length === 1) {
-          const filePath = resolve(files[0]);
-          const buf = readFileSync(filePath);
-          const file = new Blob([buf]);
-          const name = basename(filePath);
-          result = await ag.createAsset({ file, name, options: {} });
+          const file = toFile(files[0]);
+          result = await ag.createAsset({ file, name: file.name, options: {} });
         } else {
-          const blobs = files.map((f) => {
-            const filePath = resolve(f);
-            const buf = readFileSync(filePath);
-            return new Blob([buf]);
-          });
-          result = await ag.createAssets({ files: blobs, options: {} });
+          result = await ag.createAssets({ files: files.map(toFile), options: {} });
         }
         break;
       }
